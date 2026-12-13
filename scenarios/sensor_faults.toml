@@ -1,0 +1,48 @@
+[scenario]
+name = "sensor_faults"
+description = "Gyro bias step, noisy magnetometer and a stuck barometer, one after another, during a hold."
+duration = 60.0
+seed = 9
+
+[[commands]]
+t = 1.0
+cmd = "arm"
+
+[[commands]]
+t = 2.0
+cmd = "takeoff"
+alt = 12.0
+
+[[commands]]
+t = 50.0
+cmd = "land"
+
+[[faults]]
+t = 14.0
+type = "sensor_bias"
+sensor = "gyro"
+bias = [0.03, -0.02, 0.01]
+
+[[faults]]
+t = 24.0
+duration = 10.0
+type = "sensor_noise"
+sensor = "mag"
+scale = 6.0
+
+[[faults]]
+t = 38.0
+duration = 3.0
+type = "sensor_stuck"
+sensor = "baro"
+
+[[assert]]
+type = "hold_position"
+target = [0, 0, 12]
+tolerance = 3.0
+start = 10
+end = 50
+
+[[assert]]
+type = "max_tilt"
+limit_deg = 15

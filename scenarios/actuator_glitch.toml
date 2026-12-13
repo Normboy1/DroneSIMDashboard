@@ -1,0 +1,43 @@
+[scenario]
+name = "actuator_glitch"
+description = "ESC bus freezes for 150 ms, then 30 ms of extra transport latency; vehicle must recover."
+duration = 48.0
+seed = 10
+
+[[commands]]
+t = 1.0
+cmd = "arm"
+
+[[commands]]
+t = 2.0
+cmd = "takeoff"
+alt = 10.0
+
+[[commands]]
+t = 30.0
+cmd = "land"
+
+[[faults]]
+t = 15.0
+duration = 0.15
+type = "actuator_freeze"
+
+[[faults]]
+t = 20.0
+duration = 5.0
+type = "actuator_delay"
+ms = 30
+
+[[assert]]
+type = "hold_position"
+target = [0, 0, 10]
+tolerance = 1.5
+start = 10
+end = 30
+
+[[assert]]
+type = "max_tilt"
+limit_deg = 20
+
+[[assert]]
+type = "landed"

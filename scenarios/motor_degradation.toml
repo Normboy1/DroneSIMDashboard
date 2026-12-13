@@ -1,0 +1,38 @@
+[scenario]
+name = "motor_degradation"
+description = "Motor 2 loses 30% thrust (damaged prop) mid-hover; integrators must absorb the asymmetry."
+duration = 52.0
+seed = 7
+
+[[commands]]
+t = 1.0
+cmd = "arm"
+
+[[commands]]
+t = 2.0
+cmd = "takeoff"
+alt = 10.0
+
+[[commands]]
+t = 35.0
+cmd = "land"
+
+[[faults]]
+t = 15.0
+type = "motor_failure"
+motor = 2
+efficiency = 0.7
+
+[[assert]]
+type = "hold_position"
+target = [0, 0, 10]
+tolerance = 2.5
+start = 10
+end = 35
+
+[[assert]]
+type = "max_tilt"
+limit_deg = 20
+
+[[assert]]
+type = "landed"

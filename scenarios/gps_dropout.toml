@@ -1,0 +1,41 @@
+[scenario]
+name = "gps_dropout"
+description = "Total GNSS loss in a hover. FSW must detect it within 2 s and land safely without position aiding."
+duration = 60.0
+seed = 4
+
+[[commands]]
+t = 1.0
+cmd = "arm"
+
+[[commands]]
+t = 2.0
+cmd = "takeoff"
+alt = 15.0
+
+[[faults]]
+t = 20.0
+type = "gps_dropout"
+
+[[assert]]
+type = "event"
+name = "failsafe_gps_lost"
+after = 20
+by = 22
+
+[[assert]]
+type = "mode"
+mode = "FAILSAFE_LAND"
+by = 22
+
+[[assert]]
+type = "max_tilt"
+limit_deg = 20
+
+[[assert]]
+type = "geofence"
+radius = 25
+
+[[assert]]
+type = "landed"
+by = 55

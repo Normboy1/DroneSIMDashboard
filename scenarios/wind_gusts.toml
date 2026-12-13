@@ -1,0 +1,42 @@
+[scenario]
+name = "wind_gusts"
+description = "Position hold in 6 m/s wind with turbulence and a 5 m/s crosswind gust."
+duration = 55.0
+seed = 3
+
+[environment]
+wind = [6.0, 0.0, 0.0]
+turbulence = 1.2
+
+[[commands]]
+t = 1.0
+cmd = "arm"
+
+[[commands]]
+t = 2.0
+cmd = "takeoff"
+alt = 15.0
+
+[[commands]]
+t = 35.0
+cmd = "land"
+
+[[faults]]
+t = 20.0
+duration = 4.0
+type = "wind_gust"
+velocity = [0.0, 5.0, 0.0]
+
+[[assert]]
+type = "hold_position"
+target = [0, 0, 15]
+tolerance = 3.0
+start = 12
+end = 35
+
+[[assert]]
+type = "max_tilt"
+limit_deg = 35
+
+[[assert]]
+type = "landed"

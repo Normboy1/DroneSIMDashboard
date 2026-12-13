@@ -1,0 +1,55 @@
+[scenario]
+name = "mission_dispersion"
+description = "Survey leg with randomised airframe, wind and sensor errors. Run with: flightsim test scenarios/montecarlo --runs 50"
+duration = 60.0
+seed = 100
+
+[[commands]]
+t = 1.0
+cmd = "arm"
+
+[[commands]]
+t = 2.0
+cmd = "takeoff"
+alt = 12.0
+
+[[commands]]
+t = 9.0
+cmd = "mission"
+speed = 5.0
+then = "rtl"
+waypoints = [[30, 0, 12], [30, 10, 12], [0, 10, 12]]
+
+[[assert]]
+type = "event"
+name = "mission_complete"
+by = 40
+
+[[assert]]
+type = "max_tilt"
+limit_deg = 40
+
+[[assert]]
+type = "geofence"
+radius = 45
+max_alt = 20
+
+[[assert]]
+type = "landed"
+near = [0, 0]
+tolerance = 2.5
+by = 60
+
+[montecarlo]
+runs = 20
+
+[montecarlo.randomize]
+"vehicle.mass" = { scale = [0.85, 1.2] }
+"vehicle.ixx" = { scale = [0.8, 1.25] }
+"vehicle.iyy" = { scale = [0.8, 1.25] }
+"vehicle.motor_time_constant" = { uniform = [0.02, 0.05] }
+"environment.wind" = [{ uniform = [-6, 6] }, { uniform = [-6, 6] }, 0.0]
+"environment.turbulence" = { uniform = [0.0, 1.2] }
+"sensors.gyro_bias_sigma" = { uniform = [0.001, 0.01] }
+"sensors.mag_hard_iron" = [{ normal = [0, 0.02] }, { normal = [0, 0.02] }, { normal = [0, 0.02] }]
+"initial.yaw_deg" = { uniform = [-180, 180] }

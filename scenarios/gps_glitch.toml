@@ -1,0 +1,32 @@
+[scenario]
+name = "gps_glitch"
+description = "A 1.5 s, 15 m GNSS position jump (multipath). FSW must reject it and not chase the glitch."
+duration = 40.0
+seed = 5
+
+[[commands]]
+t = 1.0
+cmd = "arm"
+
+[[commands]]
+t = 2.0
+cmd = "takeoff"
+alt = 10.0
+
+[[faults]]
+t = 18.0
+duration = 1.5
+type = "gps_glitch"
+offset = [15.0, 0.0, 0.0]
+
+[[assert]]
+type = "hold_position"
+target = [0, 0, 10]
+tolerance = 2.0
+start = 12
+end = 38
+
+[[assert]]
+type = "event"
+name = "gps_rejected"
+after = 18

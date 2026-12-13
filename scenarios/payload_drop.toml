@@ -1,0 +1,41 @@
+[scenario]
+name = "payload_drop"
+description = "Release a 0.6 kg payload in flight: true mass drops 30% below what the FSW was configured with."
+duration = 52.0
+seed = 8
+
+[vehicle]
+mass = 2.1
+
+
+[[commands]]
+t = 1.0
+cmd = "arm"
+
+[[commands]]
+t = 2.0
+cmd = "takeoff"
+alt = 10.0
+
+[[commands]]
+t = 35.0
+cmd = "land"
+
+[[faults]]
+t = 18.0
+type = "payload_change"
+mass_delta = -0.6
+
+[[assert]]
+type = "altitude_range"
+min = 8.5
+max = 11.5
+start = 10
+end = 35
+
+[[assert]]
+type = "max_tilt"
+limit_deg = 15
+
+[[assert]]
+type = "landed"

@@ -1,0 +1,50 @@
+[scenario]
+name = "square_mission"
+description = "Fly a 20 m square at 10 m and land at home; checks waypoint tracking and mission sequencing."
+duration = 75.0
+seed = 2
+
+[[commands]]
+t = 1.0
+cmd = "arm"
+
+[[commands]]
+t = 2.0
+cmd = "takeoff"
+alt = 10.0
+
+[[commands]]
+t = 9.0
+cmd = "mission"
+speed = 4.0
+then = "land"
+waypoints = [[20, 0, 10], [20, 20, 10], [0, 20, 12], [0, 0, 10]]
+
+[[assert]]
+type = "reach"
+target = [20, 20, 10]
+tolerance = 1.5
+by = 30
+
+[[assert]]
+type = "event"
+name = "mission_complete"
+by = 50
+
+[[assert]]
+type = "max_speed"
+limit = 6.0
+
+[[assert]]
+type = "max_tilt"
+limit_deg = 25
+
+[[assert]]
+type = "geofence"
+radius = 35
+max_alt = 15
+
+[[assert]]
+type = "landed"
+near = [0, 0]
+tolerance = 1.5

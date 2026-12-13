@@ -1,0 +1,41 @@
+[scenario]
+name = "hover"
+description = "Arm, take off to 10 m, hold position in calm air, land."
+duration = 40.0
+seed = 1
+
+[[commands]]
+t = 2.0
+cmd = "arm"
+
+[[commands]]
+t = 3.0
+cmd = "takeoff"
+alt = 10.0
+
+[[commands]]
+t = 25.0
+cmd = "land"
+
+[[assert]]
+type = "reach"
+target = [0, 0, 10]
+tolerance = 0.5
+by = 12
+
+[[assert]]
+type = "hold_position"
+target = [0, 0, 10]
+tolerance = 2.0
+start = 12
+end = 25
+
+[[assert]]
+type = "max_tilt"
+limit_deg = 15
+
+[[assert]]
+type = "landed"
+by = 40
+near = [0, 0]
+tolerance = 1.0

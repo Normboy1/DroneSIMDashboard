@@ -1,0 +1,43 @@
+[scenario]
+name = "c_hover"
+description = "Hover test for the minimal C flight software (examples/c_fsw)."
+duration = 45.0
+seed = 21
+
+[fsw]
+spec = "cmd:examples/c_fsw/hover_fsw"
+
+[[commands]]
+t = 2.0
+cmd = "arm"
+
+[[commands]]
+t = 3.0
+cmd = "takeoff"
+alt = 8.0
+
+[[commands]]
+t = 28.0
+cmd = "land"
+
+[[assert]]
+type = "reach"
+target = [0, 0, 8]
+tolerance = 1.5
+by = 15
+
+[[assert]]
+type = "hold_position"
+target = [0, 0, 8]
+tolerance = 3.0
+start = 15
+end = 28
+
+[[assert]]
+type = "max_tilt"
+limit_deg = 20
+
+[[assert]]
+type = "landed"
+near = [0, 0]
+tolerance = 3.0

@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "flightsim"
+version = "1.0.0"
+description = "Deterministic software-in-the-loop simulator for testing and debugging multicopter flight software"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+
+[project.scripts]
+flightsim = "flightsim.cli:main"
+
+[tool.setuptools]
+packages = ["flightsim"]
+
+[tool.setuptools.package-data]
+flightsim = ["dashboard/*.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

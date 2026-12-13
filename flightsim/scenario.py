@@ -162,7 +162,10 @@ def randomize(data: dict, seed: int) -> tuple[dict, dict]:
         base = get_path(data, path)
         if base is None:
             section, _, key = path.partition(".")
-            base = _DEFAULTS.get(section, {}).get(key)
+            if section == "vehicle":      # resolve airframe presets for 'scale' draws
+                base = VehicleParams.from_dict(data.get("vehicle")).to_dict().get(key)
+            else:
+                base = _DEFAULTS.get(section, {}).get(key)
         if isinstance(spec, list):
             base_list = base if isinstance(base, (list, tuple)) else [0.0] * len(spec)
             value = [_draw(rng, s, b) for s, b in zip(spec, base_list)]

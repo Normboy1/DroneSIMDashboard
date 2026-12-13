@@ -9,17 +9,33 @@ from importlib import resources
 from xml.etree import ElementTree as ET
 
 PLACEHOLDER = "/*__RUN_DATA__*/null"
+MODEL_PLACEHOLDER = "/*__MODEL_DATA__*/null"
+_MODEL_CACHE: list = []
+
+
+def visual_model() -> str | None:
+    """Compact JSON of the X500 visual mesh for the 3D replay (None if the asset is missing)."""
+    if not _MODEL_CACHE:
+        res = resources.files("flightsim").joinpath("assets/x500/x500_visual.json")
+        try:
+            _MODEL_CACHE.append(json.dumps(json.loads(res.read_text(encoding="utf-8")), separators=(",", ":")))
+        except (FileNotFoundError, OSError):
+            _MODEL_CACHE.append(None)
+    return _MODEL_CACHE[0]
 
 
 def dashboard_template() -> str:
     return resources.files("flightsim").joinpath("dashboard/dashboard.html").read_text(encoding="utf-8")
 
 
-def write_html_report(result: dict, path: str):
+def write_html_report(result: dict, path: str, include_model: bool = True):
     data = json.dumps(result, separators=(",", ":"), allow_nan=False)
     # keep the JSON from terminating the <script> element
     data = data.replace("</", "<\\/").replace("<!--", "<\\!--")
     page = dashboard_template().replace(PLACEHOLDER, data, 1)
+    model = visual_model() if include_model else None
+    if model:
+        page = page.replace(MODEL_PLACEHOLDER, model.replace("</", "<\\/"), 1)
     with open(path, "w", encoding="utf-8") as f:
         f.write(page)
 

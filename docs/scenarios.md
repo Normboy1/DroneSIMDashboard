@@ -36,6 +36,14 @@ drag_linear = [0.25, 0.25, 0.35]
 drag_quadratic = 0.02
 crash_vertical_speed = 3.0       # m/s touchdown speed that counts as a crash
 crash_tilt_deg = 60.0
+# real-hardware models (see docs/real_data.md)
+preset = "x500"                  # load the Holybro X500 airframe; keys above override it
+rotor_model = "ideal"            # "measured" = UIUC wind-tunnel propeller tables
+propeller = "apce_13x6.5"        # table in flightsim/assets/props
+motor_time_constant_down = 0.025 # s, asymmetric spin-down (0 = same as up)
+rotor_drag_coeff = 8.06e-5       # in-plane rotor H-force, N/((m/s)(rad/s))
+rotor_z = -0.06                  # rotor hub height, FRD (negative = above CoG)
+body_aero = "x500"               # OpenFOAM airframe force/moment table (replaces drag_*)
 
 [battery]
 cells = 4

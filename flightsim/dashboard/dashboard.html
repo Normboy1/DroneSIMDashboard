@@ -95,6 +95,7 @@ canvas { display: block; width: 100%; }
 .drop { margin: 60px auto; max-width: 560px; text-align: center; padding: 40px; border: 2px dashed var(--axis); border-radius: 14px; }
 .hint { font-size: 11px; color: var(--text-secondary); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+canvas.v3d { width: 100%; display: block; border-radius: 6px; cursor: grab; touch-action: none; }
 </style>
 </head>
 <body>
@@ -102,6 +103,7 @@ canvas { display: block; width: 100%; }
   <div id="app"></div>
 </div>
 <script id="run-data" type="application/json">/*__RUN_DATA__*/null</script>
+<script id="model-data" type="application/json">/*__MODEL_DATA__*/null</script>
 <script>
 "use strict";
 const $ = (tag, attrs = {}, ...kids) => {
@@ -184,7 +186,7 @@ function render(app) {
     themeBtn));
 
   const side = $("div", { class: "side" }, assertionsCard(), eventsCard(), liveCard(), consoleCard());
-  const content = $("div", { class: "content" }, playerCard(), $("div", { class: "top" }, trajCard(), randomCard() || summaryCard()), chartsGrid());
+  const content = $("div", { class: "content" }, playerCard(), $("div", { class: "top" }, trajCard(), randomCard() || summaryCard()), view3dCard(), chartsGrid());
   app.append($("main", {}, side, content));
   if (failed.length && failed[0].t_fail != null) setT(Math.max(T[0], failed[0].t_fail - 2));
   else setT(T[0]);
@@ -301,7 +303,7 @@ function togglePlay() {
 function setT(t) {
   S.t = Math.min(T[N - 1], Math.max(T[0], t));
   slider.value = S.t; tnow.textContent = `t = ${S.t.toFixed(2)} s`;
-  drawTraj(); for (const c of S.charts) c.draw(); updateLive(); syncLists();
+  drawTraj(); draw3d(); for (const c of S.charts) c.draw(); updateLive(); syncLists();
 }
 function syncLists() {
   for (const r of evRows) r.classList.toggle("past", +r.dataset.t > S.t);
@@ -374,6 +376,139 @@ function drawTraj() {
   ctx.lineWidth = 2; ctx.strokeStyle = css("--surface-1"); ctx.stroke(); ctx.fillStyle = css("--series-1"); ctx.fill(); ctx.restore();
   ctx.fillStyle = css("--text-primary"); ctx.font = "12px system-ui";
   ctx.fillText(`alt ${fmt(CH.alt[iNow], 1)} m`, px + 12, py - 8);
+}
+
+// ------------------------------------------------------------------ 3D replay (WebGL2, real X500 mesh)
+let MODEL = null;
+try { MODEL = JSON.parse(document.getElementById("model-data").textContent.replace("/*__MODEL_DATA__*/", "")); } catch (e) { MODEL = null; }
+const V3 = { cv: null, gl: null, follow: true, az: -2.3, el: 0.42, dist: 2.2, ok: false };
+function view3dCard() {
+  if (!MODEL) return null;
+  V3.cv = $("canvas", { class: "v3d", role: "img", "aria-label": "3D replay of the vehicle (Holybro X500 mesh)" });
+  const followBtn = $("button", { text: "Overview", title: "Toggle between following the vehicle and an overview of the whole flight",
+    onclick: (e) => { V3.follow = !V3.follow; e.target.textContent = V3.follow ? "Overview" : "Follow"; V3.dist = V3.follow ? 2.2 : 0; draw3d(); } });
+  const card = $("div", { class: "card" },
+    $("h2", {}, "3D replay", $("span", { class: "sub", text: "Holybro X500 mesh (PX4 models, BSD-3) · drag to orbit · wheel to zoom" }), $("span", { class: "spacer" }), followBtn),
+    V3.cv);
+  let drag = null;
+  V3.cv.addEventListener("pointerdown", (e) => { drag = [e.clientX, e.clientY]; V3.cv.setPointerCapture(e.pointerId); });
+  V3.cv.addEventListener("pointermove", (e) => { if (!drag) return;
+    V3.az -= (e.clientX - drag[0]) * 0.008; V3.el = Math.min(1.5, Math.max(-0.1, V3.el + (e.clientY - drag[1]) * 0.006));
+    drag = [e.clientX, e.clientY]; draw3d(); });
+  V3.cv.addEventListener("pointerup", () => (drag = null));
+  V3.cv.addEventListener("wheel", (e) => { e.preventDefault(); V3.zoom = (V3.zoom || 1) * Math.exp(e.deltaY * 0.001); draw3d(); }, { passive: false });
+  requestAnimationFrame(() => { init3d(); draw3d(); });
+  return card;
+}
+function b64bytes(s) { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; }
+function init3d() {
+  const gl = V3.cv.getContext("webgl2", { antialias: true });
+  if (!gl) { V3.cv.replaceWith($("p", { class: "sub", text: "3D view needs WebGL2." })); return; }
+  V3.gl = gl;
+  const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+  const prog = (vs, fs) => { const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p); return p; };
+  // meshes: int16 positions dequantised in the shader; flat shading from screen-space derivatives
+  V3.mesh = prog(`#version 300 es
+    in vec3 q; uniform vec3 lo, span; uniform mat4 M, VP; out vec3 wp;
+    void main() { vec3 p = lo + (q + 32768.0) / 65535.0 * span; vec4 w = M * vec4(p, 1.0); wp = w.xyz; gl_Position = VP * w; }`,
+    `#version 300 es
+    precision highp float; in vec3 wp; uniform vec3 color; out vec4 o;
+    void main() { vec3 n = normalize(cross(dFdx(wp), dFdy(wp)));
+      float l = 0.35 + 0.65 * abs(dot(n, normalize(vec3(0.35, 0.85, 0.4))));
+      o = vec4(color * l + 0.04, 1.0); }`);
+  V3.line = prog(`#version 300 es
+    in vec3 p; uniform mat4 VP; void main() { gl_Position = VP * vec4(p, 1.0); }`,
+    `#version 300 es
+    precision highp float; uniform vec4 color; out vec4 o; void main() { o = color; }`);
+  V3.parts = {};
+  for (const [name, m] of Object.entries(MODEL.meshes)) {
+    const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+    const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, new Int16Array(b64bytes(m.positions)), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(V3.mesh, "q"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 3, gl.SHORT, false, 0, 0);
+    const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+    const idx = m.index_type === "uint32" ? new Uint32Array(b64bytes(m.indices)) : new Uint16Array(b64bytes(m.indices));
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+    V3.parts[name] = { vao, count: idx.length, type: m.index_type === "uint32" ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, m };
+  }
+  gl.bindVertexArray(null);
+  // flight path (truth) and setpoint in GL world coords: x = east, y = up, z = south
+  const n = CH.pos_n, e = CH.pos_e, a = CH.alt, gh = MODEL.gear_height;
+  const pts = new Float32Array(N * 3); for (let i = 0; i < N; i++) { pts[3 * i] = e[i]; pts[3 * i + 1] = a[i] + gh; pts[3 * i + 2] = -n[i]; }
+  V3.trail = lineBuf(pts);
+  let ext = 6; for (let i = 0; i < N; i++) ext = Math.max(ext, Math.abs(n[i]), Math.abs(e[i]), a[i]);
+  V3.extent = ext;
+  const g = [], R = Math.ceil(ext * 1.3 + 4), step = R > 40 ? 5 : 1;
+  for (let v = -R; v <= R; v += step) g.push(v, 0, -R, v, 0, R, -R, 0, v, R, 0, v);
+  V3.grid = lineBuf(new Float32Array(g));
+  V3.axes = lineBuf(new Float32Array([0, 0.002, 0, 0, 0.002, -2]));   // north arrow from home
+  V3.ok = true;
+}
+function lineBuf(arr) {
+  const gl = V3.gl, vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+  const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(V3.line, "p"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 0, 0);
+  gl.bindVertexArray(null); return { vao, count: arr.length / 3 };
+}
+// column-major 4x4 helpers
+const m4mul = (a, b) => { const o = new Float32Array(16);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; };
+const persp = (fov, asp, n, f) => { const t = 1 / Math.tan(fov / 2);
+  return new Float32Array([t / asp, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0]); };
+function lookAt(eye, at) {
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], nrm = (v) => { const l = Math.hypot(...v); return v.map((x) => x / l); };
+  const cr = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const z = nrm(sub(eye, at)), x = nrm(cr([0, 1, 0], z)), y = cr(z, x), d = (u) => -(u[0] * eye[0] + u[1] * eye[1] + u[2] * eye[2]);
+  return new Float32Array([x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, d(x), d(y), d(z), 1]);
+}
+function bodyMatrix(i) {
+  // body FRD -> NED (ZYX Euler), then NED -> GL (x = E, y = -D, z = -N)
+  const r = CH.roll[i] * Math.PI / 180, p = CH.pitch[i] * Math.PI / 180, y = CH.yaw[i] * Math.PI / 180;
+  const cr = Math.cos(r), sr = Math.sin(r), cp = Math.cos(p), sp = Math.sin(p), cy = Math.cos(y), sy = Math.sin(y);
+  const R = [[cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
+             [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr],
+             [-sp, cp * sr, cp * cr]];
+  const G = [R[1], R[2].map((v) => -v), R[0].map((v) => -v)];       // rows: east, up, south
+  const t = [CH.pos_e[i], CH.alt[i] + MODEL.gear_height, -CH.pos_n[i]];
+  return new Float32Array([G[0][0], G[1][0], G[2][0], 0, G[0][1], G[1][1], G[2][1], 0, G[0][2], G[1][2], G[2][2], 0, t[0], t[1], t[2], 1]);
+}
+const hex2rgb = (h) => { h = h.replace("#", ""); return [0, 2, 4].map((k) => parseInt(h.slice(k, k + 2), 16) / 255); };
+function draw3d() {
+  if (!V3.ok) return;
+  const gl = V3.gl, cv = V3.cv, dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = 360;
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); cv.style.height = h + "px";
+  gl.viewport(0, 0, cv.width, cv.height);
+  const bg = hex2rgb(css("--surface-1")); gl.clearColor(bg[0], bg[1], bg[2], 1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST);
+  const i = idxAt(S.t), M = bodyMatrix(i), pos = [M[12], M[13], M[14]];
+  if (!V3.follow) { const k = Math.max(1, V3.extent / 6); for (let c = 0; c < 12; c++) M[c] *= k; }   // enlarged so it stays visible
+  const at = V3.follow ? pos : [0, V3.extent * 0.3, 0];
+  const dist = (V3.follow ? 2.2 : V3.extent * 2.6 + 6) * (V3.zoom || 1);
+  const eye = [at[0] + dist * Math.cos(V3.el) * Math.cos(V3.az), at[1] + dist * Math.sin(V3.el), at[2] + dist * Math.cos(V3.el) * Math.sin(V3.az)];
+  const VP = m4mul(persp(0.9, w / h, Math.max(0.02, dist * 0.02), dist * 40 + 200), lookAt(eye, at));
+  // grid, trail, north marker
+  gl.useProgram(V3.line); gl.uniformMatrix4fv(gl.getUniformLocation(V3.line, "VP"), false, VP);
+  const col = gl.getUniformLocation(V3.line, "color");
+  const line = (buf, rgb, alpha, mode, count) => { gl.uniform4f(col, ...rgb, alpha); gl.bindVertexArray(buf.vao); gl.drawArrays(mode, 0, count ?? buf.count); };
+  line(V3.grid, hex2rgb(css("--grid")), 1, gl.LINES);
+  line(V3.axes, hex2rgb(css("--critical")), 1, gl.LINES);
+  gl.lineWidth(1); line(V3.trail, hex2rgb(css("--series-1")), 1, gl.LINE_STRIP, i + 1);
+  // vehicle
+  gl.useProgram(V3.mesh);
+  const U = (n) => gl.getUniformLocation(V3.mesh, n);
+  gl.uniformMatrix4fv(U("VP"), false, VP);
+  const dark = css("--surface-1").toLowerCase() !== "#ffffff";
+  const drawPart = (part, Mx, colr) => { const m = part.m; gl.uniform3fv(U("lo"), m.lo); gl.uniform3fv(U("span"), m.span);
+    gl.uniform3fv(U("color"), colr); gl.uniformMatrix4fv(U("M"), false, Mx); gl.bindVertexArray(part.vao); gl.drawElements(gl.TRIANGLES, part.count, part.type, 0); };
+  drawPart(V3.parts.airframe, M, dark ? [0.55, 0.57, 0.6] : V3.parts.airframe.m.color);
+  MODEL.hubs.forEach((hb, k) => {
+    const cmd = (CH[`motor_cmd[${k}]`] || [])[i] || 0, sgn = MODEL.spin[k] === "ccw" ? -1 : 1;    // FRD z down: ccw seen from above = -z rotation
+    const ang = sgn * S.t * 60 * cmd, c = Math.cos(ang), s = Math.sin(ang);
+    const L = new Float32Array([c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, hb[0], hb[1], hb[2], 1]);
+    const part = V3.parts[MODEL.spin[k] === "ccw" ? "prop_ccw" : "prop_cw"];
+    drawPart(part, m4mul(M, L), hex2rgb(css(k < 2 ? "--series-2" : "--series-1")));
+  });
+  gl.bindVertexArray(null);
 }
 
 // ------------------------------------------------------------------ time-series charts
@@ -492,7 +627,7 @@ class TimeChart {
       ctx.lineWidth = 2; ctx.strokeStyle = css("--surface-1"); ctx.stroke(); }
   }
 }
-function redrawAll() { drawTraj(); for (const c of S.charts) c.draw(); }
+function redrawAll() { draw3d(); drawTraj(); for (const c of S.charts) c.draw(); }
 
 boot();
 </script>

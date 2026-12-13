@@ -12,12 +12,13 @@ PASS  actuator_glitch              1/1 (100%)
 FAIL  gps_dropout                  0/1 (0%)  geofence(r=25m) x1
 PASS  gps_glitch                   1/1 (100%)
 FAIL  hover                        0/1 (0%)  max_tilt<=15deg x1
-PASS  low_battery_rtl              1/1 (100%)
 ...
-6/11 runs passed in 5.1s. Summary: runs/index.html
+PASS  x500_survey                  1/1 (100%)
+
+8/13 runs passed in 9.5s. Summary: runs/index.html
 ```
 
-(With the default conditions, the bundled reference autopilot passes all 11 scenarios. The stress run shows how
+(With the default conditions, the bundled reference autopilot passes all 13 scenarios. The stress run shows how
 one `--set` turns the suite into a new test campaign: without GNSS, the vehicle drifts out of
 the geofence in a 7 m/s wind.)
 
@@ -29,6 +30,8 @@ the geofence in a 7 m/s wind.)
 | **Test real flight code, not a model of it** | Language-agnostic [protocol](docs/protocol.md): NDJSON over stdio or TCP. C, C++, Rust, Go, Ada and Python all plug in the same way. Attach a debugger and sit on a breakpoint: physics waits. |
 | **Catch the failures that matter** | Watchdogs detect FSW hangs, crashes (with exit signal), exceptions, NaN/out-of-range actuator output and compute-budget overruns. |
 | **Realistic inputs** | IMU/baro/mag/GNSS models with noise, turn-on bias, bias random walk, correlated GNSS drift, 100 ms GNSS latency, saturation and per-sensor rates. Battery voltage sag feeds back into thrust. |
+| **Real hardware data** | `preset = "x500"` flies a Holybro X500 with PX4's SITL mass, inertia and motor lag, measured UIUC wind-tunnel propeller data (thrust, torque and power vs advance ratio and RPM), and an airframe force and moment table computed with OpenFOAM CFD on the real frame geometry. See [docs/real_data.md](docs/real_data.md). |
+| **3D replay** | Every report has a WebGL 3D replay of the flight with the X500 mesh (PX4 models, BSD-3) and spinning props, synced to the charts. It works offline, with no CDN. |
 | **Fault injection** | 13 fault types on a timeline: motor loss, sensor dropout/stuck/bias/noise, GNSS glitch and jamming, gusts, cell failure, payload release, ESC bus freeze and latency, external forces. |
 | **Objective pass/fail** | 14 streaming assertion types evaluated against ground truth, each reporting the first moment of violation. |
 | **Statistical confidence** | Monte Carlo campaigns randomise airframe, wind and sensor errors across seeds, run in parallel, and report pass rates per requirement. |
@@ -93,6 +96,9 @@ To get your FSW's internals onto the plots, return a `log` object each step. Key
 ```
 flightsim/                 the simulator (stdlib only)
   vehicle.py               6-DOF quadrotor rigid body, motors, ground contact, crash detection
+  rotor.py                 measured-propeller rotor model + CFD body-aero table lookup
+  presets.py               real airframe presets (Holybro X500)
+  assets/                  propeller tables (UIUC), X500 meshes and CFD aero table
   environment.py           wind + turbulence, atmosphere, LiPo battery model
   sensors.py               IMU / baro / mag / GNSS / battery monitor models
   faults.py                fault-injection library
@@ -102,10 +108,11 @@ flightsim/                 the simulator (stdlib only)
   scenario.py              scenario loading, validation, overrides, Monte Carlo draws
   runner.py, cli.py        suites, parallel campaigns, CLI
   report.py, dashboard/    HTML debug report, JUnit, batch index
-scenarios/                 qualification suite (11 scenarios incl. Monte Carlo)
+scenarios/                 qualification suite (13 scenarios incl. Monte Carlo and X500)
 examples/reference_fsw/    full reference autopilot (EKF-lite, cascaded PID, modes, failsafes)
 examples/c_fsw/            minimal C autopilot showing the compiled-FSW integration
-docs/                      protocol and scenario reference
+docs/                      protocol, scenario and real-data reference
+tools/                     asset pipeline: PX4 mesh import, UIUC prop tables, OpenFOAM CFD sweep
 tests/                     pytest suite (physics, watchdogs, determinism, regression)
 ```
 
@@ -123,6 +130,8 @@ tests/                     pytest suite (physics, watchdogs, determinism, regres
 | `payload_drop` | 30% mass change in flight |
 | `sensor_faults` | gyro bias step, magnetometer noise, stuck barometer |
 | `actuator_glitch` | ESC bus freeze and added actuator latency |
+| `x500/x500_survey` | X500 preset: 8 m/s survey legs in a 5 m/s crosswind on measured rotors + CFD aero |
+| `x500/x500_climb_descent` | X500 preset: fast 40 m climb where rotor thrust falls off with advance ratio |
 | `montecarlo/mission_dispersion` | randomised airframe, wind, sensor errors and heading |
 
 Write your own: see **[docs/scenarios.md](docs/scenarios.md)**.
@@ -139,6 +148,8 @@ make -C examples/c_fsw    # build the C example (also exercised by the tests)
 
 flightsim targets **flight-software logic and control-loop verification**: estimator behaviour,
 mode logic, failsafes, robustness to sensor and actuator faults, and timing. It models a
-quadrotor with first-order motors, momentum-theory battery draw, linear and quadratic drag and
-flat-ground contact. It does not model blade-element aerodynamics, ground effect, vibration
-spectra, terrain or obstacles. For final qualification, pair it with HIL and flight tests.
+quadrotor with first-order motors and flat-ground contact. Thrust, torque and power come either from an
+ideal k·ω² law or from measured propeller data. Body drag is either generic or a CFD force and
+moment table. It does not model rotor-wake interaction with the body, vortex-ring state, ground effect,
+vibration spectra, terrain or obstacles; [docs/real_data.md](docs/real_data.md) lists the limits of
+each data source. For final qualification, pair it with HIL and flight tests.

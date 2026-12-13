@@ -116,6 +116,11 @@ def cmd_info(args):
         req = ", ".join(cls.required)
         print(f"  {name:<16} {('requires: ' + req) if req else '':<28} {doc}")
     print("\nGround-station commands:", ", ".join(sorted(KNOWN_COMMANDS)))
+    from .presets import PRESETS
+    from .rotor import ASSETS
+    print("\nVehicle presets ([vehicle] preset = ...):", ", ".join(sorted(PRESETS)))
+    props = sorted(f[:-5] for f in os.listdir(os.path.join(ASSETS, "props")) if f.endswith(".json"))
+    print("Measured propeller tables ([vehicle] propeller = ...):", ", ".join(props))
     return 0
 
 

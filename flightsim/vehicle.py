@@ -13,6 +13,14 @@ Motor command ``u`` in [0, 1] maps linearly to rotor speed
 reaction torque ``Q = k_Q w^2``.  Thrust is therefore quadratic in the
 command, as with real ESC/prop combinations - flight software has to
 linearise it, just like on hardware.
+
+``rotor_model = "measured"`` replaces the ideal k_T / k_Q law with measured
+wind-tunnel propeller data (thrust, torque and shaft power vs advance ratio and
+RPM, see :mod:`flightsim.rotor`), ``rotor_drag_coeff`` adds the in-plane rotor
+H-force (blade flapping / induced drag, as in PX4's Gazebo motor model) and
+``body_aero`` replaces the generic linear/quadratic drag with an airframe force
+and moment table from CFD.  ``preset = "x500"`` loads a complete real airframe
+(:mod:`flightsim.presets`).
 """
 
 from __future__ import annotations
@@ -21,6 +29,7 @@ import math
 from dataclasses import dataclass, field, fields
 
 from .mathutil import GRAVITY, q_normalize, q_from_euler, q_to_euler, q_tilt
+from .rotor import BodyAero, PropTable
 
 # Motor geometry signs: roll torque = -y*T, pitch torque = x*T, yaw = spin*kQ*w^2
 MOTOR_X_SIGN = (1, -1, 1, -1)      # forward position sign (FR, RL, FL, RR)
@@ -45,11 +54,24 @@ class VehicleParams:
     angular_damping: float = 0.004       # N m /(rad/s)
     crash_vertical_speed: float = 3.0    # m/s ground impact that destroys the vehicle
     crash_tilt_deg: float = 60.0         # touching ground beyond this tilt = rollover
+    preset: str = ""                     # airframe preset the values were loaded from
+    rotor_model: str = "ideal"           # "ideal" (k_T w^2) | "measured" (propeller table)
+    propeller: str = ""                  # propeller table name (flightsim/assets/props)
+    motor_time_constant_down: float = 0.0   # s, spin-down time constant (0 = same as up)
+    rotor_drag_coeff: float = 0.0        # N/((m/s)(rad/s)): in-plane H-force -k w v_perp
+    rotor_z: float = 0.0                 # m, rotor hub height in body z (FRD, negative = above CoG)
+    body_aero: str = ""                  # CFD body force/moment table (replaces drag_*)
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "VehicleParams":
         p = cls()
-        for k, v in (d or {}).items():
+        d = dict(d or {})
+        if d.get("preset"):
+            from .presets import vehicle_preset
+            base = vehicle_preset(d["preset"])
+            base.update(d)
+            d = base
+        for k, v in d.items():
             if not hasattr(p, k):
                 raise ValueError(f"unknown vehicle parameter '{k}'")
             setattr(p, k, tuple(v) if isinstance(v, list) else v)
@@ -102,23 +124,63 @@ class Quadrotor:
         self.crash_reason = None
         self.max_impact_speed = 0.0
         self.thrusts = [0.0, 0.0, 0.0, 0.0]
+        self.rotor_torques = [0.0, 0.0, 0.0, 0.0]   # reaction torque magnitudes (N m)
+        self.shaft_power = None                     # W, set by the measured rotor model
+        self.air_density = 1.225
+        self.air_vel_body = (0.0, 0.0, 0.0)         # air velocity relative to body, FRD
+        self.prop = PropTable.load(params.propeller) if params.rotor_model == "measured" else None
+        if params.rotor_model not in ("ideal", "measured"):
+            raise ValueError(f"unknown rotor_model '{params.rotor_model}'")
+        if params.rotor_model == "measured" and not params.propeller:
+            raise ValueError("rotor_model 'measured' needs vehicle.propeller")
+        self.aero = BodyAero.load(params.body_aero) if params.body_aero else None
+        d = params.arm_d
+        self.hubs = tuple((MOTOR_X_SIGN[i] * d, MOTOR_Y_SIGN[i] * d, params.rotor_z) for i in range(4))
 
     @property
     def mass(self):
         return max(0.05, self.p.mass + self.mass_delta)
 
     # ------------------------------------------------------------------ motors
-    def update_motors(self, commands, voltage_factor, dt):
+    def update_motors(self, commands, voltage_factor, dt, wind=(0.0, 0.0, 0.0)):
         p = self.p
-        alpha = 1.0 - math.exp(-dt / p.motor_time_constant)
+        alpha_up = 1.0 - math.exp(-dt / p.motor_time_constant)
+        tau_dn = p.motor_time_constant_down or p.motor_time_constant
+        alpha_dn = 1.0 - math.exp(-dt / tau_dn)
         wmax = p.max_rotor_speed * voltage_factor
-        kT = p.kT
         for i in range(4):
             u = commands[i]
             target = (0.0 if u <= 0.0 else 1.0 if u >= 1.0 else u) * wmax
-            self.rotor_speed[i] += (target - self.rotor_speed[i]) * alpha
-            w = self.rotor_speed[i]
-            self.thrusts[i] = self.motor_efficiency[i] * kT * w * w
+            err = target - self.rotor_speed[i]
+            self.rotor_speed[i] += err * (alpha_up if err >= 0.0 else alpha_dn)
+        self.air_vel_body = self._air_vel_body(self.state.vel, self.state.q, wind)
+        if self.prop is None:
+            kT, cq = p.kT, p.torque_coeff
+            for i in range(4):
+                w = self.rotor_speed[i]
+                self.thrusts[i] = self.motor_efficiency[i] * kT * w * w
+                self.rotor_torques[i] = cq * self.thrusts[i]
+            return
+        # Measured propeller: thrust acts along -z body, so axial inflow through the disk
+        # (climbing) is air moving along +z relative to the vehicle.
+        v_axial = self.air_vel_body[2]
+        power = 0.0
+        for i in range(4):
+            t, q, pw = self.prop.performance(self.rotor_speed[i], v_axial, self.air_density)
+            eff = self.motor_efficiency[i]
+            self.thrusts[i] = eff * t
+            self.rotor_torques[i] = eff * q
+            power += eff * pw
+        self.shaft_power = power
+
+    @staticmethod
+    def _air_vel_body(vel, q, wind):
+        """Air velocity relative to the vehicle, in body axes (R^T (wind - vel))."""
+        w, x, y, z = q
+        a, b, c = wind[0] - vel[0], wind[1] - vel[1], wind[2] - vel[2]
+        return (a * (1 - 2 * (y * y + z * z)) + b * 2 * (x * y + w * z) + c * 2 * (x * z - w * y),
+                a * 2 * (x * y - w * z) + b * (1 - 2 * (x * x + z * z)) + c * 2 * (y * z + w * x),
+                a * 2 * (x * z + w * y) + b * 2 * (y * z - w * x) + c * (1 - 2 * (x * x + y * y)))
 
     def body_wrench(self):
         """Total thrust (N, along -z body) and body torque (N m) from rotors."""
@@ -129,8 +191,31 @@ class Quadrotor:
         total = t[0] + t[1] + t[2] + t[3]
         tx = -d * (MOTOR_Y_SIGN[0] * t[0] + MOTOR_Y_SIGN[1] * t[1] + MOTOR_Y_SIGN[2] * t[2] + MOTOR_Y_SIGN[3] * t[3])
         ty = d * (MOTOR_X_SIGN[0] * t[0] + MOTOR_X_SIGN[1] * t[1] + MOTOR_X_SIGN[2] * t[2] + MOTOR_X_SIGN[3] * t[3])
-        tz = cq * (MOTOR_SPIN[0] * t[0] + MOTOR_SPIN[1] * t[1] + MOTOR_SPIN[2] * t[2] + MOTOR_SPIN[3] * t[3])
+        if self.prop is None:
+            tz = cq * (MOTOR_SPIN[0] * t[0] + MOTOR_SPIN[1] * t[1] + MOTOR_SPIN[2] * t[2] + MOTOR_SPIN[3] * t[3])
+        else:
+            q = self.rotor_torques
+            tz = MOTOR_SPIN[0] * q[0] + MOTOR_SPIN[1] * q[1] + MOTOR_SPIN[2] * q[2] + MOTOR_SPIN[3] * q[3]
         return total, (tx, ty, tz)
+
+    def _aero_body(self, vel, q, wind):
+        """Body-frame aerodynamic force and moment from the CFD table and rotor H-forces."""
+        va = self._air_vel_body(vel, q, wind)
+        fx = fy = fz = mx = my = mz = 0.0
+        if self.aero is not None:
+            (fx, fy, fz), (mx, my, mz) = self.aero.wrench(va, self.air_density)
+        kd = self.p.rotor_drag_coeff
+        if kd > 0.0:
+            for i in range(4):
+                k = kd * self.rotor_speed[i]
+                hx, hy = k * va[0], k * va[1]          # H-force along the in-plane apparent wind
+                rx, ry, rz = self.hubs[i]
+                fx += hx
+                fy += hy
+                mx += -rz * hy
+                my += rz * hx
+                mz += rx * hy - ry * hx
+        return (fx, fy, fz), (mx, my, mz)
 
     # ------------------------------------------------------------------ dynamics
     def _deriv(self, s, thrust, torque, wind, extra_force):
@@ -145,14 +230,25 @@ class Quadrotor:
         fy = -thrust * 2.0 * (y * z - w * x)
         fz = -thrust * (1.0 - 2.0 * (x * x + y * y))
 
-        # aerodynamic drag relative to air mass
-        rn, re, rd = vn - wind[0], ve - wind[1], vd - wind[2]
-        rs = math.sqrt(rn * rn + re * re + rd * rd)
-        dl = p.drag_linear
-        dq = p.drag_quadratic * rs
-        fx += -dl[0] * rn - dq * rn + extra_force[0]
-        fy += -dl[1] * re - dq * re + extra_force[1]
-        fz += -dl[2] * rd - dq * rd + extra_force[2]
+        fx += extra_force[0]
+        fy += extra_force[1]
+        fz += extra_force[2]
+        if self.aero is None:
+            # generic drag relative to the air mass
+            rn, re, rd = vn - wind[0], ve - wind[1], vd - wind[2]
+            rs = math.sqrt(rn * rn + re * re + rd * rd)
+            dl = p.drag_linear
+            dq = p.drag_quadratic * rs
+            fx += -dl[0] * rn - dq * rn
+            fy += -dl[1] * re - dq * re
+            fz += -dl[2] * rd - dq * rd
+        if self.aero is not None or p.rotor_drag_coeff > 0.0:
+            (bx, by, bz), am = self._aero_body((vn, ve, vd), (w, x, y, z), wind)
+            # body -> world
+            fx += bx * (1 - 2 * (y * y + z * z)) + by * 2 * (x * y - w * z) + bz * 2 * (x * z + w * y)
+            fy += bx * 2 * (x * y + w * z) + by * (1 - 2 * (x * x + z * z)) + bz * 2 * (y * z - w * x)
+            fz += bx * 2 * (x * z - w * y) + by * 2 * (y * z + w * x) + bz * (1 - 2 * (x * x + y * y))
+            torque = (torque[0] + am[0], torque[1] + am[1], torque[2] + am[2])
 
         an, ae, ad = fx / m, fy / m, fz / m + GRAVITY
 

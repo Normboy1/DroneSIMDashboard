@@ -1,0 +1,46 @@
+# Exercises the advance-ratio dependence of the measured propeller data: a fast climb
+# unloads the rotors (CT drops with J), so the FSW must command more throttle than its
+# static thrust model predicts.
+[scenario]
+name = "x500_climb_descent"
+description = "Holybro X500 preset: fast climb to 40 m, hold, descend; checks altitude tracking with measured rotor data."
+duration = 75.0
+seed = 12
+
+[vehicle]
+preset = "x500"
+
+[[commands]]
+t = 1.0
+cmd = "arm"
+
+[[commands]]
+t = 2.0
+cmd = "takeoff"
+alt = 40.0
+
+[[commands]]
+t = 40.0
+cmd = "land"
+
+[[assert]]
+type = "reach"
+target = [0, 0, 40]
+tolerance = 1.0
+by = 30
+
+[[assert]]
+type = "hold_position"
+target = [0, 0, 40]
+tolerance = 2.0
+start = 30
+end = 40
+
+[[assert]]
+type = "max_tilt"
+limit_deg = 15
+
+[[assert]]
+type = "landed"
+near = [0, 0]
+tolerance = 2.0

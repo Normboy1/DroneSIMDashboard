@@ -50,6 +50,7 @@ class Simulation:
         n, e, alt = (list(init.get("pos", [0.0, 0.0, 0.0])) + [0.0, 0.0, 0.0])[:3]
         self.vehicle = Quadrotor(self.vparams, math.radians(init.get("yaw_deg", 0.0)), (n, e, -alt))
         self.wind = Wind(self.env, self.seed)
+        self.vehicle.air_density = self.env.air_density
         self.battery = Battery(self.bparams, self.vparams.prop_diameter, self.env.air_density)
         self.sensors = SensorSuite(self.sparams, self.env, self.seed, self.controller_rate)
         self.faults = FaultSchedule(scenario.get("faults", []))
@@ -271,9 +272,9 @@ class Simulation:
                 break
             # ---- physics step
             wind.update(dt)
-            veh.update_motors(self.motor_cmd, battery.voltage_factor, dt)
+            veh.update_motors(self.motor_cmd, battery.voltage_factor, dt, wind.velocity)
             veh.step(dt, wind.velocity, self.extra_force)
-            battery.update(veh.thrusts, dt)
+            battery.update(veh.thrusts, dt, veh.shaft_power)
             sensors.accumulate(veh.state, dt)
 
     # ------------------------------------------------------------------ results

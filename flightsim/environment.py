@@ -107,9 +107,14 @@ class Battery:
         self._ideal_k = 1.0 / math.sqrt(2.0 * air_density * disk_area)
         self.brownout = False
 
-    def update(self, thrusts, dt):
+    def update(self, thrusts, dt, shaft_power=None):
+        """``shaft_power`` (W) comes from the measured propeller model when available;
+        otherwise mechanical power is estimated from momentum theory and a figure of merit."""
         p = self.p
-        mech = sum(t ** 1.5 for t in thrusts if t > 0.0) * self._ideal_k / p.figure_of_merit
+        if shaft_power is not None:
+            mech = max(0.0, shaft_power)
+        else:
+            mech = sum(t ** 1.5 for t in thrusts if t > 0.0) * self._ideal_k / p.figure_of_merit
         power = mech / p.electrical_efficiency + p.avionics_power
         ocv = ocv_per_cell(self.soc) * p.cells
         # Solve P = I * (OCV - I R) for the smaller root.

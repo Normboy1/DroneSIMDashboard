@@ -21,7 +21,7 @@ flightsim = "flightsim.cli:main"
 packages = ["flightsim"]
 
 [tool.setuptools.package-data]
-flightsim = ["dashboard/*.html"]
+flightsim = ["dashboard/*.html", "assets/props/*.json", "assets/x500/*.json", "assets/x500/LICENSE*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

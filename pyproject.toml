@@ -13,12 +13,13 @@ dependencies = []
 
 [project.optional-dependencies]
 dev = ["pytest>=7"]
+rl = ["numpy>=1.24", "gymnasium>=0.29", "matplotlib>=3.7"]
 
 [project.scripts]
 flightsim = "flightsim.cli:main"
 
 [tool.setuptools]
-packages = ["flightsim"]
+packages = ["flightsim", "flightsim.rl"]
 
 [tool.setuptools.package-data]
 flightsim = ["dashboard/*.html", "assets/props/*.json", "assets/x500/*.json", "assets/x500/LICENSE*"]

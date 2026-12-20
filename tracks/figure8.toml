@@ -1,0 +1,50 @@
+name = "figure8"
+laps = 2
+
+[[gates]]
+pos = [11.282, 4.317, -3.383]
+yaw_deg = 140.22
+width = 2.4
+height = 2.4
+
+[[gates]]
+pos = [2.89, 2.67, -3.924]
+yaw_deg = -153.75
+width = 2.4
+height = 2.4
+
+[[gates]]
+pos = [-2.89, -2.67, -3.924]
+yaw_deg = -153.75
+width = 2.4
+height = 2.4
+
+[[gates]]
+pos = [-11.282, -4.317, -3.383]
+yaw_deg = 140.22
+width = 2.4
+height = 2.4
+
+[[gates]]
+pos = [-11.282, 4.317, -2.617]
+yaw_deg = 39.78
+width = 2.4
+height = 2.4
+
+[[gates]]
+pos = [-2.89, 2.67, -2.076]
+yaw_deg = -26.25
+width = 2.4
+height = 2.4
+
+[[gates]]
+pos = [2.89, -2.67, -2.076]
+yaw_deg = -26.25
+width = 2.4
+height = 2.4
+
+[[gates]]
+pos = [11.282, -4.317, -2.617]
+yaw_deg = 39.78
+width = 2.4
+height = 2.4

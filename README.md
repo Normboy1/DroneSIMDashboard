@@ -153,3 +153,32 @@ ideal k·ω² law or from measured propeller data. Body drag is either generic o
 moment table. It does not model rotor-wake interaction with the body, vortex-ring state, ground effect,
 vibration spectra, terrain or obstacles; [docs/real_data.md](docs/real_data.md) lists the limits of
 each data source. For final qualification, pair it with HIL and flight tests.
+
+## Training autonomous racing pilots (`flightsim.rl`)
+
+An RL environment built on flightsim's dynamics, following the publicly described
+recipe for training autonomy in simulation: many simulated vehicles in parallel,
+reinforcement learning, randomised worlds, difficulty that rises with skill, and a
+validation pass in a higher-fidelity model before anything flies.
+
+```bash
+pip install -e ".[rl]"                                   # numpy, gymnasium, matplotlib
+python -m flightsim.rl.train --steps 20e6 --out runs/race      # ~25 min on 4 CPU cores
+python -m flightsim.rl.validate runs/race/policy.npz --track figure8 --runs 20
+python -m flightsim.rl.render runs/race
+```
+
+* **Environment** (`flightsim.rl.env.VectorRacingEnv`): N quadrotors stepped together in
+  numpy, Gymnasium vector-env API, automatic reset; `RacingEnv` is a single-vehicle
+  `gymnasium.Env`. Action: collective thrust + body rates (tracked by an inner rate loop at
+  200 Hz); observation: next two gates, velocity, attitude, rates in the heading frame.
+* **Physics**: the batched model reproduces `flightsim.vehicle.Quadrotor` to machine
+  precision (`tests/test_rl.py`), X500 parameters by default.
+* **Domain randomisation**: mass, inertia, thrust, motor lag, drag, battery sag, wind and
+  turbulence, sensor noise, one-step latency and mid-flight motor degradation; a curriculum
+  widens the ranges (and shrinks the gates to true size) as the success rate rises.
+* **Tracks**: `oval`, `figure8`, `slalom`, `split_s` (also as TOML in `tracks/`, edit or add
+  your own) plus a procedural generator so the policy learns courses, not one memorised line.
+* **Validation**: `flightsim.rl.validate` flies the policy in full flightsim (measured UIUC
+  props, rotor drag, CFD body aero, 500 Hz). A 22.6 M-step policy finished 10 of 10 two-lap
+  figure-8 runs there in up to 3 m/s wind, 5/5 oval, 5/5 split-S and 3/5 slalom.

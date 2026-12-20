@@ -1,0 +1,38 @@
+name = "oval"
+laps = 2
+
+[[gates]]
+pos = [12.0, 0.0, -3.0]
+yaw_deg = 90.0
+width = 2.4
+height = 2.4
+
+[[gates]]
+pos = [6.0, 6.062, -3.0]
+yaw_deg = 161.39
+width = 2.4
+height = 2.4
+
+[[gates]]
+pos = [-6.0, 6.062, -3.0]
+yaw_deg = -161.39
+width = 2.4
+height = 2.4
+
+[[gates]]
+pos = [-12.0, 0.0, -3.0]
+yaw_deg = -90.0
+width = 2.4
+height = 2.4
+
+[[gates]]
+pos = [-6.0, -6.062, -3.0]
+yaw_deg = -18.61
+width = 2.4
+height = 2.4
+
+[[gates]]
+pos = [6.0, -6.062, -3.0]
+yaw_deg = 18.61
+width = 2.4
+height = 2.4
